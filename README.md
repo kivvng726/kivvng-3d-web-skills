@@ -31,7 +31,7 @@
 
 ```bash
 # 方式 1：使用 skills CLI 安装整个技能包
-npx skills add kivvng/kivvng-3d-web-skills
+npx skills add kivvng726/kivvng-3d-web-skills
 
 # 方式 2：手动复制到本地 Agent skills 目录
 # Claude Code:
