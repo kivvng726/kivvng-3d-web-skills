@@ -59,4 +59,4 @@ MIT — Free to reuse, remix, and build cooler things.
 
 ## Workflow Overview
 
-![Kivvng 3D Web Skills workflow overview](docs/workflow-overview.png)
+![Kivvng 3D Web Skills workflow overview](docs/workflow-overview-v2.png)
