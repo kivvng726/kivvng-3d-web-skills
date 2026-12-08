@@ -1,149 +1,224 @@
-import GUI from 'lil-gui';
+import GUI, { type Controller } from "lil-gui";
 
 /**
- * Universal Visual Director `/?debug` Panel Template
+ * Generic `/?debug` tuning panel.
  *
- * Layer A (Universal): Composition, Camera, Background Audition Upload,
- * 4-Point Lighting (Key/Fill/Hemisphere/Rim), Surface/AO Anti-Plastic,
- * Post-FX hooks, and 1-Click "Copy Config JSON" lock-in button.
+ * - `bindConfig(gui, config, ranges)` walks any plain config object and adds a
+ *   control for every number / boolean / hex color / option it finds.
+ * - `attachRigControls(gui, manifest, onPulse)` adds one folder per rig entry.
+ * - Values persist to localStorage per page, and "Copy Config JSON" exports the
+ *   whole object so the agent can write it back into config.ts.
  *
- * Layer B (Dynamic): Call `attachAdaptiveRigControls(gui, rigManifest)` to
- * generate DOF-specific sliders tailored to the current 3D subject.
+ * Works with vanilla Three.js, React Three Fiber (mutate a ref'd config object),
+ * or any other renderer that reads config every frame.
  */
-export interface UniversalVisualConfig {
-  composition: {
-    scale: number;
-    positionX: number;
-    positionY: number;
-    positionZ: number;
-    rotationX: number;
-    rotationY: number;
-    rotationZ: number;
-    pointerParallaxX: number;
-    pointerParallaxY: number;
-    parallaxSmoothing: number;
-  };
-  camera: {
-    positionX: number;
-    positionY: number;
-    positionZ: number;
-    targetX: number;
-    targetY: number;
-    targetZ: number;
-    fov: number;
-  };
-  stage: {
-    background: string;
-    backgroundIntensity: number;
-    backgroundParallaxX: number;
-    backgroundParallaxY: number;
-    exposure: number;
-    environmentIntensity: number;
-    keyColor: string;
-    keyIntensity: number;
-    fillColor: string;
-    fillIntensity: number;
-    rimColor: string;
-    rimIntensity: number;
-    hemisphereSky: string;
-    hemisphereGround: string;
-    hemisphereIntensity: number;
-  };
-  surface: {
-    aoEnabled: boolean;
-    aoIntensity: number;
-    aoRadius: number;
-    aoBias: number;
-    roughnessPrimary: number;
-    roughnessMetal: number;
-    bumpStrength: number;
-    weathering: number;
-  };
+
+export type Range = [min: number, max: number, step?: number];
+/** Map of dotted paths to ranges, options or labels: { 'camera.fov': [20, 90, 0.5] } */
+export interface PanelSchema {
+  ranges?: Record<string, Range>;
+  options?: Record<string, string[] | Record<string, string | number>>;
+  labels?: Record<string, string>;
+  hidden?: string[];
 }
 
-export function createUniversalDirectorPanel(
-  config: UniversalVisualConfig,
-  callbacks: {
-    onUploadBackground: (objectUrl: string) => Promise<void> | void;
-    onClearBackground: () => void;
-    getFullSerializableConfig?: () => unknown;
-  }
-) {
-  const gui = new GUI({ title: 'Visual Director // ?debug' });
+export const isDebug = () => new URLSearchParams(location.search).has("debug");
 
-  // 0. One-click JSON lock-in so tuned values go straight back to config.ts
+export function createDebugPanel<T extends object>(
+  config: T,
+  opts: {
+    title?: string;
+    schema?: PanelSchema;
+    storageKey?: string;
+    onChange?: (path: string, value: unknown) => void;
+    images?: Record<
+      string,
+      { label: string; onImage: (url: string | null) => void }
+    >;
+  } = {},
+) {
+  const gui = new GUI({ title: opts.title ?? "Debug" });
+  const key = opts.storageKey ?? `debug:${location.pathname}`;
+  const defaults = structuredClone(config);
+
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) deepAssign(config, JSON.parse(saved));
+  } catch {
+    /* storage blocked or corrupt: keep defaults */
+  }
+
+  const save = () => {
+    try {
+      localStorage.setItem(key, JSON.stringify(config));
+    } catch {
+      /* ignore */
+    }
+  };
+
   const actions = {
-    copyConfigJson: async () => {
-      const payload = callbacks.getFullSerializableConfig
-        ? callbacks.getFullSerializableConfig()
-        : config;
-      const text = JSON.stringify(payload, null, 2);
-      await navigator.clipboard.writeText(text);
-      console.log('[Visual Director] Copied locked config JSON:\n', text);
+    copy: async () => {
+      const text = JSON.stringify(config, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        /* clipboard blocked */
+      }
+      console.log("[debug] config JSON\n" + text);
+    },
+    reset: () => {
+      deepAssign(config, structuredClone(defaults));
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+      gui.controllersRecursive().forEach((c) => c.updateDisplay());
     },
   };
-  gui.add(actions, 'copyConfigJson').name('Copy Locked Config JSON');
+  gui.add(actions, "copy").name("Copy Config JSON");
+  gui.add(actions, "reset").name("Reset to defaults");
 
-  // 1. Composition & Camera
-  const comp = gui.addFolder('01 · Composition & Camera');
-  comp.add(config.composition, 'scale', 0.25, 3, 0.01).name('Scale');
-  comp.add(config.composition, 'positionX', -1.5, 1.5, 0.005).name('Pos X');
-  comp.add(config.composition, 'positionY', -1.5, 1.5, 0.005).name('Pos Y');
-  comp.add(config.composition, 'positionZ', -1.5, 1.5, 0.005).name('Pos Z');
-  comp.add(config.composition, 'rotationX', -180, 180, 0.5).name('Rot X');
-  comp.add(config.composition, 'rotationY', -180, 180, 0.5).name('Rot Y');
-  comp.add(config.composition, 'rotationZ', -180, 180, 0.5).name('Rot Z');
-  comp.add(config.camera, 'positionX', -4, 4, 0.01).name('Cam X');
-  comp.add(config.camera, 'positionY', -4, 4, 0.01).name('Cam Y');
-  comp.add(config.camera, 'positionZ', -4, 4, 0.01).name('Cam Z');
-  comp.add(config.camera, 'fov', 24, 85, 0.5).name('Cam FOV');
-  comp.add(config.composition, 'pointerParallaxX', 0, 0.2, 0.001).name('Parallax X');
-  comp.add(config.composition, 'pointerParallaxY', 0, 0.2, 0.001).name('Parallax Y');
-
-  // 2. Stage, Background Audition & 4-Point Lighting
-  const stage = gui.addFolder('02 · Background & 4-Point Lighting');
-  stage.addColor(config.stage, 'background').name('BG Color');
-  stage.add(config.stage, 'backgroundIntensity', 0, 2, 0.01).name('BG Brightness');
-  stage.add(config.stage, 'backgroundParallaxX', 0, 24, 0.2).name('BG Parallax X');
-  stage.add(config.stage, 'backgroundParallaxY', 0, 24, 0.2).name('BG Parallax Y');
-
-  // Live background image audition uploader
-  const bgInput = document.createElement('input');
-  bgInput.type = 'file';
-  bgInput.accept = 'image/png,image/jpeg,image/webp,image/avif';
-  bgInput.hidden = true;
-  document.body.append(bgInput);
-  let activeUrl: string | null = null;
-  bgInput.addEventListener('change', async () => {
-    const file = bgInput.files?.[0];
-    if (!file) return;
-    if (activeUrl) URL.revokeObjectURL(activeUrl);
-    activeUrl = URL.createObjectURL(file);
-    await callbacks.onUploadBackground(activeUrl);
+  bindConfig(gui, config, opts.schema ?? {}, "", (path, value) => {
+    save();
+    opts.onChange?.(path, value);
   });
-  stage.add({ upload: () => bgInput.click() }, 'upload').name('Upload BG Image');
-  stage.add({ clear: () => callbacks.onClearBackground() }, 'clear').name('Clear BG Image');
 
-  stage.add(config.stage, 'exposure', 0.2, 2.2, 0.01).name('Exposure');
-  stage.addColor(config.stage, 'keyColor').name('Key Color');
-  stage.add(config.stage, 'keyIntensity', 0, 8, 0.05).name('Key Intensity');
-  stage.addColor(config.stage, 'fillColor').name('Fill Color');
-  stage.add(config.stage, 'fillIntensity', 0, 8, 0.05).name('Fill Intensity');
-  stage.addColor(config.stage, 'rimColor').name('Rim Color');
-  stage.add(config.stage, 'rimIntensity', 0, 10, 0.05).name('Rim Intensity');
-  stage.addColor(config.stage, 'hemisphereSky').name('Hemi Sky');
-  stage.addColor(config.stage, 'hemisphereGround').name('Hemi Ground');
-  stage.add(config.stage, 'hemisphereIntensity', 0, 3, 0.02).name('Hemi Intensity');
-
-  // 3. Surface & Anti-Plastic Material
-  const surface = gui.addFolder('03 · Surface & Anti-Plastic');
-  surface.add(config.surface, 'aoEnabled').name('SSAO Enabled');
-  surface.add(config.surface, 'aoIntensity', 0, 5, 0.05).name('AO Intensity');
-  surface.add(config.surface, 'aoRadius', 0.005, 0.3, 0.002).name('AO Radius');
-  surface.add(config.surface, 'roughnessPrimary', 0.05, 1, 0.01).name('Primary Roughness');
-  surface.add(config.surface, 'roughnessMetal', 0.05, 1, 0.01).name('Metal Roughness');
-  surface.add(config.surface, 'bumpStrength', 0, 0.06, 0.001).name('Bump Strength');
-  surface.add(config.surface, 'weathering', 0, 1, 0.01).name('Weathering');
-
+  for (const [id, img] of Object.entries(opts.images ?? {}))
+    addImageUpload(gui, img.label || id, img.onImage);
   return gui;
 }
+
+export function bindConfig(
+  gui: GUI,
+  obj: Record<string, any>,
+  schema: PanelSchema,
+  prefix: string,
+  onChange: (path: string, value: unknown) => void,
+) {
+  for (const [k, v] of Object.entries(obj)) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (schema.hidden?.includes(path)) continue;
+    const label = schema.labels?.[path] ?? k;
+    let c: Controller | undefined;
+
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      bindConfig(gui.addFolder(label), v, schema, path, onChange);
+      continue;
+    }
+    if (schema.options?.[path])
+      c = gui.add(obj, k, schema.options[path] as any);
+    else if (typeof v === "string" && /^#[0-9a-f]{3,8}$/i.test(v))
+      c = gui.addColor(obj, k);
+    else if (typeof v === "boolean") c = gui.add(obj, k);
+    else if (typeof v === "number") {
+      const [min, max, step] = schema.ranges?.[path] ?? guessRange(k, v);
+      c = gui.add(obj, k, min, max, step);
+    }
+    c?.name(label).onChange((value: unknown) => onChange(path, value));
+  }
+}
+
+/** Reasonable default ranges from the key name and current value. Override via schema.ranges. */
+function guessRange(key: string, v: number): Range {
+  const k = key.toLowerCase();
+  if (k.includes("fov")) return [15, 100, 0.5];
+  if (k.includes("deg") || k.startsWith("rotation")) return [-180, 180, 0.5];
+  if (k.includes("stiffness")) return [5, 500, 1];
+  if (k.includes("damping")) return [0.5, 60, 0.5];
+  if (
+    k.includes("opacity") ||
+    k.includes("roughness") ||
+    k.includes("metalness")
+  )
+    return [0, 1, 0.01];
+  if (k.includes("intensity")) return [0, Math.max(10, v * 2), 0.01];
+  if (k.includes("duration") || k.endsWith("ms"))
+    return [0, Math.max(2, v * 3), v >= 50 ? 10 : 0.01];
+  const span = Math.max(1, Math.abs(v) * 3);
+  return [
+    Math.min(0, -span),
+    span,
+    Math.abs(v) < 0.1 && v !== 0 ? 0.0001 : 0.001,
+  ];
+}
+
+export function addImageUpload(
+  gui: GUI,
+  label: string,
+  onImage: (url: string | null) => void,
+) {
+  const input = Object.assign(document.createElement("input"), {
+    type: "file",
+    accept: "image/*,video/*",
+    hidden: true,
+  });
+  document.body.append(input);
+  let url: string | null = null;
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(file);
+    onImage(url);
+    input.value = "";
+  });
+  const folder = gui.addFolder(label);
+  folder.add({ upload: () => input.click() }, "upload").name("Upload…");
+  folder
+    .add(
+      {
+        clear: () => {
+          if (url) URL.revokeObjectURL(url);
+          url = null;
+          onImage(null);
+        },
+      },
+      "clear",
+    )
+    .name("Clear");
+  return folder;
+}
+
+/** One folder per RigManifest entry; `onPulse(id)` should kick that part's spring. */
+export function attachRigControls(
+  gui: GUI,
+  manifest: Array<{ id: string; dof: string; params: Record<string, any> }>,
+  onPulse?: (id: string) => void,
+) {
+  const root = gui.addFolder("Rig feel");
+  for (const entry of manifest) {
+    const f = root.addFolder(`${entry.id} · ${entry.dof}`);
+    bindConfig(f, entry.params, {}, `rig.${entry.id}`, () => {});
+    if (onPulse)
+      f.add({ pulse: () => onPulse(entry.id) }, "pulse").name("Pulse test");
+  }
+  return root;
+}
+
+function deepAssign(target: any, source: any) {
+  for (const [k, v] of Object.entries(source ?? {})) {
+    if (!(k in target)) continue; // ignore stale keys from older configs
+    if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      typeof target[k] === "object"
+    )
+      deepAssign(target[k], v);
+    else if (typeof v === typeof target[k]) target[k] = v;
+  }
+}
+
+/* Usage
+import { config } from './config';
+import { cctv } from './rig/manifest';
+if (isDebug()) {
+  const gui = createDebugPanel(config, {
+    title: 'Art Director · ?debug',
+    schema: { ranges: { 'camera.fov': [20, 90, 0.5] }, labels: { 'stage.rimIntensity': 'Rim light' } },
+    images: { bg: { label: 'Background image', onImage: (url) => stage.setBackgroundImage(url) } },
+  });
+  attachRigControls(gui, cctv, (id) => rig.pulse(id));
+}
+*/

@@ -1,77 +1,79 @@
 ---
 name: 3d-art-direction-workflow
-description: Art-direction-first workflow for building highly stylized, interactive Three.js / WebGL 3D websites with AI. Guides reference analysis, procedural modeling with clean kinematic hierarchy, adaptive DOF (degree-of-freedom) motion discovery for any 3D subject (CCTV tower, bicycle, Rubik's cube, watch, etc.), a dual-layer `/?debug` real-time visual director panel with JSON export, and production optimization. Use whenever building an interactive 3D hero, portfolio, product showcase, or experimental WebGL site where visual taste and tactile interactivity matter.
+description: Art-direction-first workflow for building a stylized, interactive 3D website (Three.js, React Three Fiber, or any WebGL stack) with an AI agent. Covers reference gathering and keyword expansion, choosing an asset strategy (procedural code vs AI-generated vs downloaded models), procedural modeling with clean pivots, a per-subject degree-of-freedom audit, and a `/?debug` live tuning panel whose values are exported back into config. Use when starting or reworking a 3D hero, portfolio, product showcase, or experimental WebGL page where the look and the interaction feel have to be decided by a human eye. Works for any centerpiece subject (machine, product, character, architecture, abstract form).
 ---
 
-# 3D Art Direction Workflow (Reference → Procedural Rig → Adaptive `/?debug` Director)
+# 3D Art Direction Workflow
 
-Do **not** jump straight into writing 3D scene code or debating vague adjectives ("make it look more premium / more dramatic") in chat. Treat the human as the **Art Director** and expose every aesthetic & kinetic decision as a real-time controllable system.
+The human is the art director. The agent builds systems the director can see and tune; it does not argue about adjectives. "Make it more premium" in chat is a sign that a parameter is missing from the debug panel.
 
-Execute this workflow in **5 strict phases**, pausing for human approval at the marked checkpoints.
+Run the phases in order. Stop at each **Checkpoint** and wait for the user.
 
----
-
-## Phase 1 — Visual Proposition & Reference Anatomy (Human Checkpoint)
-
-Before writing any code:
-1. Ask the user for (or analyze their provided) visual references (Pinterest, Awwwards, photography, typography) plus 1–3 mood/aesthetic constraints.
-2. Extract concrete **visual rules**—never copy layouts blindly:
-   - **Compositional Axis**: Central vertical axis, asymmetric diagonal, horizon-low dominance, etc.
-   - **Color System**: Strict 2–3 token palette (e.g. `#08080B` ink black + `#E5092F` signal red + optional single micro-accent).
-   - **Subject Selection Criteria**: Prefer a centerpiece object with **explicit mechanical/structural hierarchy** AND **emotional metaphor** (e.g., surveillance pole = joints + being watched; Rubik's cube = discrete planes + puzzle tension; bicycle = steering/wheels/suspension + kinetic speed).
-3. Present a concise **Visual Direction Brief** (Axis, Palette, Subject, Emotional Tone, Page Spatial Flow) and wait for the user to approve or adjust before building.
+Before Phase 1, detect the stack: vanilla Three.js, React Three Fiber, Babylon, Spline export, or plain DOM/CSS 3D. Keep the project's existing conventions. Every code reference in this skill is written for vanilla Three.js + `postprocessing` and is easy to port; port it rather than adding a second renderer.
 
 ---
 
-## Phase 2 — Procedural Modeling Over Static Meshes
+## Phase 1 — Reference brief (Checkpoint)
 
-For an interactive hero centerpiece that requires per-part motion:
-- **Prefer Three.js procedural geometry** (`src/scene/buildSubject.ts`) over auto-assembled external meshes or auto-split AI 3D generations whenever joints, arms, cables, wheels, or faces must move cleanly.
-- **Why**: Procedural components guarantee exact pivot origins, clean parent-child transform hierarchy, tiny bundle size, and 100% programmatic control.
-- **Visual compensation rule**: Accept slightly simplified silhouette realism in Phase 2—richness and "non-plastic" tactility are deliberately restored in Phase 4 via **AO, roughness, bump/weathering, 4-point lighting (especially Rim Light), fisheye, and stylized outlines**.
+Read `references/reference-brief.md`.
 
----
+1. Ask for the idea in one sentence and any references the user already has. If there are none, suggest search terms for Pinterest, Awwwards, Behance, Are.na, or film stills.
+2. Expand keywords from the idea along five axes: **mood, style, palette, objects, layout**. Aim for 4–8 terms per axis.
+3. Turn references into rules, not copies: composition axis, a 2–4 color palette with hex values, type and UI language, motion temperament.
+4. Choose the centerpiece subject. Score candidates on: fits the mood, has readable parts that can move, silhouette that survives at small sizes, buildable with the chosen asset strategy.
+5. Present a **Visual Direction Brief** (template in the reference file) and wait for approval.
 
-## Phase 3 — Adaptive Kinematic Discovery (NEVER Hardcode One Object's Rig)
+## Phase 2 — Asset strategy (Checkpoint)
 
-**CRITICAL**: Do NOT blindly copy a 3-layer spring rig from another project onto an unrelated object. Every 3D subject has its own natural physics and degrees of freedom (DOF).
+Read `references/asset-strategy.md` and recommend one route per asset, with the reason.
 
-Read `references/kinematic-discovery-schema.md` and perform a **Kinematic Discovery Audit** on the user's specific 3D subject:
-1. Decompose the subject into **Static Frame** vs. **Articulated Parts** (`parent -> child` hierarchy).
-2. Classify each movable part's **DOF Type**:
-   - `revolute_hinge` (1-axis rotation: bicycle handlebars, pedals, wheels, doors)
-   - `pan_tilt_gimbal` (2-axis aiming: CCTV heads, spotlights, turrets)
-   - `discrete_group_slice` (snap-to-grid group turns: Rubik's cube faces, mechanical flip clocks)
-   - `prismatic_slide` (linear travel/compression: bike fork suspension, camera lens zoom barrel, pistons)
-   - `continuous_spin` (inertial flywheel/rotor: vinyl platter, fan blades, bicycle wheels)
-3. Map each movable part to an **Interaction Trigger** (`hover`, `pointer_follow`, `click`, `drag`, `scroll`, `idle`) and **Physical Feel Parameters** (`stiffness`, `damping`, `maxAngle` / `maxTravel`, `inertiaDecay`, `snapThreshold`).
-4. Output a compact `RigManifest` object in code so both the interaction runtime and the `/?debug` panel read from the exact same source of truth.
+- Parts that must move independently or be hovered → **procedural code** by default.
+- Static props, organic shapes, characters → AI 3D generation (Tripo, Meshy, Rodin, etc.) or downloaded models, then decimate and compress.
+- Do not ask an agent to assemble complex mechanical models from several downloaded meshes without explicit spatial constraints (pivot positions, attachment points, dimensions). It reliably misplaces joints.
 
----
+## Phase 3 — Procedural modeling
 
-## Phase 4 — Dual-Layer `/?debug` Visual Director Panel (`lil-gui`)
+Read `references/procedural-modeling.md`.
 
-Enable a live `/?debug` mode (gated behind `import.meta.env.DEV && new URLSearchParams(location.search).has('debug')`) using `lil-gui`, structured into **two distinct layers**:
+- One builder function per part, returning a `THREE.Group` whose origin is the real pivot.
+- Name every movable node; the rig, hover picking, and the outline effect find parts by name.
+- Accept simplified geometry. Detail comes back in Phase 5 through lighting, AO, roughness variation, lens and outline effects.
 
-### Layer A — Universal Visual Director Controls (Always Present)
-Use `references/universal-debug-panel.ts` as the baseline structure:
-1. **Composition & Camera**: Subject `scale`, `scaleX/Y/Z`, `positionX/Y/Z`, `rotationX/Y/Z`; Camera `position`, `target`, `fov` (note: if a `CameraDirector` drives the camera every frame, bind GUI sliders to `CameraDirector` targets so sliders never get overwritten!).
-2. **Stylized Lens & Post-Processing**: Barrel fisheye (`baseK`, `k2`, `chromaticAberration`) and optional 2.5D marker outline (`width`, `iso`, `spread`, `frequency`, `amplitude`, `breakAmount`, `secondLineOpacity`).
-3. **Stage, Background Audition & 4-Point Lighting**:
-   - Background solid color + **live local image upload `<input type="file">`** (critical for auditioning multiple backgrounds under locked framing!) + background brightness & parallax.
-   - `exposure`, `environmentIntensity`, **Key Light** (direction/modeling), **Fill Light** (shadow lift), **Hemisphere Light** (ambient tie-in), and **Rim Light** (high-intensity edge separation that fuses the 3D subject into the UI palette).
-4. **Surface & Anti-Plastic Material**: `aoEnabled`, `aoIntensity`, `aoRadius`, `aoBias`, per-material `roughness` (paint/metal/frame), `bumpStrength`, and `weathering`.
-5. **Lock-In Workflow Button (`Copy Config JSON`)**: Add a top-level action button that serializes the current live `config` object to the clipboard as formatted JSON so the user can paste it straight back to lock final values into `src/config.ts`.
+## Phase 4 — Degree-of-freedom audit
 
-### Layer B — Adaptive Kinematic Controls (Generated From Phase 3 `RigManifest`)
-Dynamically loop over `RigManifest` to create one `lil-gui` folder per articulated group, exposing only the real parameters that matter for that object's DOF (e.g., handlebar spring stiffness + wheel friction for a bicycle; slice turn speed + magnetic snap stiffness for a Rubik's cube).
+Read `references/kinematic-discovery-schema.md`. Never copy another subject's rig.
 
----
+1. Split the subject into a static frame and movable parts with a parent→child tree.
+2. Give each movable part a DOF type and a trigger (`hover`, `pointer_follow`, `click`, `drag`, `scroll`, `idle`).
+3. Write a `RigManifest` in code. Runtime and debug panel both read from it.
+4. If the subject has no mechanical parts (a statue, a blob, a logo), use `soft_follow` / `breathe` entries instead of inventing joints.
 
-## Phase 5 — Spatial Extension & Production Hardening
+## Phase 5 — `/?debug` tuning panel (Checkpoint loop)
 
-Once the hero look is locked in via `/?debug`:
-1. **Spatial Consistency**: Extend secondary pages (e.g., `WORKS` / `GALLERY`) into the same 3D space with continuous camera motion instead of jarring flat page jumps.
-2. **Loader Safety Timeout (Mandatory)**: Wrap startup texture/video preloading in `Promise.race([preloadPromise, timeout(3500)])` so slow networks, restricted autoplay, or headless/mobile browsers NEVER hang permanently on the loading screen.
-3. **Mobile Degradation (`reducedQuality`)**: Automatically detect coarse pointers or `innerWidth <= 820` to cap DPR (`<= 1.15`), disable shadow maps, and bypass heavy SSAO passes.
-4. **Git Checkpoints**: Commit cleanly after each locked visual milestone (`modeling`, `debug-locked`, `spatial-works`, `mobile-opt`) before deploying (e.g., Netlify / Vercel).
+Use `references/universal-debug-panel.ts`. It binds any config object to `lil-gui`, adds ranges, image upload, reset, local persistence, and **Copy Config JSON**.
+
+Recommended folders, in this order (skip what the project lacks):
+
+1. **Composition & camera**: subject scale/position/rotation; camera position, target, FOV, roll. If a camera director moves the camera every frame, bind the sliders to the director's targets, or they get overwritten.
+2. **Rig feel**: generated from `RigManifest` via `attachRigControls`, one folder per part, plus a "pulse" button to test the spring.
+3. **Stylized lens**: fisheye, outline, chromatic aberration (see `fx-marker-outline-fisheye`).
+4. **Background, light, material**: background color + image upload + brightness; key / fill / ambient (hemisphere) / rim lights; AO, roughness per material family, bump, weathering.
+5. **Everything else that has a number**: parallax strength, transition duration, video brightness, audio mix. If the user says a word like "smoother", find or add the number behind it.
+
+The loop: user tunes → clicks Copy Config JSON → pastes it → agent writes the values into `config.ts` as the new defaults, keeping comments. Repeat until the user approves.
+
+Gate the panel with `?debug` in the URL. Ship it to production only if the user wants a public debug page; otherwise also require `import.meta.env.DEV` (or the framework equivalent).
+
+## Phase 6 — Spatial extension & production
+
+1. Secondary pages live in the same 3D space; page changes are camera moves, not hard cuts. Use the same palette, outline, and lens settings.
+2. Loader timeout: `Promise.race([preload, timeout(3500)])` so slow networks or blocked autoplay never trap the user on the loading screen.
+3. Low-power mode: on `(pointer: coarse)` or width ≤ 820px, cap DPR around 1.15–1.5, drop shadows and SSAO, and shorten effect chains.
+4. `prefers-reduced-motion`: disable parallax and boiling outlines, shorten transitions.
+5. Git: commit after each approved milestone (brief, model, debug-locked, spatial pages, mobile). Deploy the build output to Netlify, Vercel, or Cloudflare Pages.
+
+## Done when
+
+- The user approved the brief, the asset plan, and the tuned look.
+- All tuned values live in one config file; the debug panel only edits that config.
+- The page loads within the timeout on a throttled connection and stays usable on a phone.

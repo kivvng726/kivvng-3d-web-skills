@@ -1,48 +1,138 @@
-# Adaptive Kinematic Discovery Schema (DOF → Dynamic `/?debug` Panel)
+# Degree-of-Freedom Audit → `RigManifest`
 
-Before writing interaction code or `lil-gui` controls for a 3D centerpiece, analyze its mechanical anatomy and emit a `RigManifest`. Never hardcode another object's rig (such as a 3-layer surveillance spring) onto a subject with different physics.
+Analyze the subject before writing interaction code. Each subject has its own physics; a 3-layer CCTV spring rig on a bicycle feels wrong.
 
-## 1. Standard DOF Taxonomy
+## 1. DOF types
 
-| DOF Type | Physical Behavior | Typical Examples | Required Debug Parameters |
-| :--- | :--- | :--- | :--- |
-| `pan_tilt_gimbal` | 2-axis aiming (`yaw`, `pitch`) toward pointer or target | CCTV camera, spotlight, robot eye | `stiffness`, `damping`, `maxYawDeg`, `maxPitchDeg`, `pointerFollowStrength` |
-| `revolute_hinge` | Single-axis bounded or free rotation | Bicycle handlebar, car door, robotic elbow, watch hands | `axis` (`x`/`y`/`z`), `minDeg`, `maxDeg`, `stiffness`, `damping` |
-| `discrete_group_slice` | Quantized rotation of a subset of meshes with snap alignment | Rubik's cube layer, mechanical split-flap display, vault dial | `turnDurationMs`, `snapStiffness`, `snapDamping`, `sliceGap`, `autoShuffleRate` |
-| `prismatic_slide` | Linear translation along one axis | Bicycle fork suspension, camera zoom barrel, drawer, piston | `axis`, `minOffset`, `maxOffset`, `stiffness`, `damping`, `compressionScale` |
-| `continuous_spin` | Momentum-driven rotation with angular friction | Bicycle wheels, vinyl record platter, turbine, cassette reel | `baseRpm`, `dragImpulse`, `angularFriction`, `hoverBrake` |
+| DOF                    | Behavior                                            | Examples                                           | Typical params                                                       |
+| ---------------------- | --------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
+| `pan_tilt_gimbal`      | 2-axis aim at pointer/target                        | CCTV head, spotlight, eye, turret, desk lamp head  | `stiffness`, `damping`, `maxYawDeg`, `maxPitchDeg`, `followStrength` |
+| `revolute_hinge`       | 1-axis bounded rotation                             | handlebar, door, elbow, laptop lid, watch crown    | `axis`, `minDeg`, `maxDeg`, `stiffness`, `damping`, `limitBounce`    |
+| `continuous_spin`      | rotation with momentum and friction                 | wheel, fan, vinyl, turbine, globe                  | `baseRpm`, `impulse`, `friction`, `hoverBrake`                       |
+| `prismatic_slide`      | linear travel on one axis                           | suspension, drawer, lens barrel, piston, key press | `axis`, `minOffset`, `maxOffset`, `stiffness`, `damping`             |
+| `discrete_group_slice` | quantized group turn with snap                      | Rubik's layer, split-flap, dial, carousel          | `steps`, `turnMs`, `snapStiffness`, `snapDamping`                    |
+| `soft_follow`          | whole object leans/drifts toward pointer, no joints | statue, logo, blob, product bottle                 | `maxTiltDeg`, `maxOffset`, `stiffness`, `damping`                    |
+| `breathe`              | idle loop                                           | glow pulse, floating, scale breathing              | `period`, `amplitude`, `phase`                                       |
+| `deform`               | vertex/shader deformation                           | cloth, jelly, soft body, displacement on hover     | `strength`, `radius`, `recover`                                      |
 
-## 2. Example Manifests Across Different Subjects
+## 2. Hierarchy rule
 
-### Example A — Surveillance Pole (Hierarchical Multi-Layer)
+When parts are nested (`base → arm → head`), give the leaf the fastest, largest response and the root the slowest, smallest. Motion then cascades through the structure instead of moving as one block. Typical ratios: leaf stiffness ≈ 3× root; root amplitude ≤ ¼ of leaf.
+
+## 3. Manifest shape
+
 ```ts
-export const cctvRigManifest = [
-  { id: 'cameraHeads', dof: 'pan_tilt_gimbal', trigger: 'pointer_follow', params: { stiffness: 301, damping: 40, maxYawDeg: 55, maxPitchDeg: 35 } },
-  { id: 'mountingArms', dof: 'revolute_hinge', trigger: 'hover', params: { axis: 'y', minDeg: -12, maxDeg: 12, stiffness: 105, damping: 19 } },
-  { id: 'mainPole', dof: 'revolute_hinge', trigger: 'hover', params: { axis: 'y', minDeg: -12, maxDeg: 12, smoothing: 6 } },
+export type Dof =
+  | "pan_tilt_gimbal"
+  | "revolute_hinge"
+  | "continuous_spin"
+  | "prismatic_slide"
+  | "discrete_group_slice"
+  | "soft_follow"
+  | "breathe"
+  | "deform";
+export type Trigger =
+  "hover" | "pointer_follow" | "click" | "drag" | "scroll" | "idle";
+
+export interface RigEntry {
+  id: string; // node name in the scene graph, or a group key
+  dof: Dof;
+  trigger: Trigger;
+  parent?: string; // id of the parent entry, for cascading
+  params: Record<string, number | string | boolean>;
+}
+```
+
+## 4. Examples
+
+```ts
+// A · Surveillance pole: three cascading layers
+export const cctv: RigEntry[] = [
+  {
+    id: "cameraHead",
+    dof: "pan_tilt_gimbal",
+    trigger: "pointer_follow",
+    parent: "arm",
+    params: { stiffness: 300, damping: 40, maxYawDeg: 55, maxPitchDeg: 35 },
+  },
+  {
+    id: "arm",
+    dof: "revolute_hinge",
+    trigger: "hover",
+    parent: "pole",
+    params: { axis: "y", minDeg: -12, maxDeg: 12, stiffness: 105, damping: 19 },
+  },
+  {
+    id: "pole",
+    dof: "revolute_hinge",
+    trigger: "hover",
+    params: { axis: "y", minDeg: -4, maxDeg: 4, stiffness: 40, damping: 12 },
+  },
+];
+
+// B · Bicycle: steering, spin, suspension
+export const bicycle: RigEntry[] = [
+  {
+    id: "fork",
+    dof: "revolute_hinge",
+    trigger: "pointer_follow",
+    params: { axis: "y", minDeg: -38, maxDeg: 38, stiffness: 180, damping: 22 },
+  },
+  {
+    id: "wheels",
+    dof: "continuous_spin",
+    trigger: "scroll",
+    params: { baseRpm: 12, impulse: 4.5, friction: 0.94 },
+  },
+  {
+    id: "suspension",
+    dof: "prismatic_slide",
+    trigger: "click",
+    params: {
+      axis: "y",
+      minOffset: -0.14,
+      maxOffset: 0,
+      stiffness: 260,
+      damping: 16,
+    },
+  },
+];
+
+// C · Rubik's cube: discrete slices + whole-object drag
+export const cube: RigEntry[] = [
+  {
+    id: "slices",
+    dof: "discrete_group_slice",
+    trigger: "click",
+    params: { steps: 4, turnMs: 280, snapStiffness: 320, snapDamping: 26 },
+  },
+  {
+    id: "cube",
+    dof: "soft_follow",
+    trigger: "drag",
+    params: { maxTiltDeg: 180, stiffness: 120, damping: 18 },
+  },
+];
+
+// D · Non-mechanical subject (a marble bust)
+export const bust: RigEntry[] = [
+  {
+    id: "bust",
+    dof: "soft_follow",
+    trigger: "pointer_follow",
+    params: { maxTiltDeg: 8, maxOffset: 0.03, stiffness: 60, damping: 14 },
+  },
+  {
+    id: "halo",
+    dof: "breathe",
+    trigger: "idle",
+    params: { period: 4, amplitude: 0.15 },
+  },
 ];
 ```
 
-### Example B — Bicycle (Steering + Spin + Suspension)
-```ts
-export const bicycleRigManifest = [
-  { id: 'handlebarFork', dof: 'revolute_hinge', trigger: 'pointer_follow', params: { axis: 'y', minDeg: -38, maxDeg: 38, stiffness: 180, damping: 22 } },
-  { id: 'frontRearWheels', dof: 'continuous_spin', trigger: 'scroll', params: { baseRpm: 12, dragImpulse: 4.5, angularFriction: 0.94 } },
-  { id: 'frontSuspension', dof: 'prismatic_slide', trigger: 'click', params: { axis: 'y', minOffset: -0.14, maxOffset: 0, stiffness: 260, damping: 16 } },
-  { id: 'crankPedals', dof: 'continuous_spin', trigger: 'scroll', params: { gearRatio: 0.45 } },
-];
-```
+## 5. Runtime
 
-### Example C — Rubik's Cube (Discrete Slices + Orbit)
-```ts
-export const rubiksRigManifest = [
-  { id: 'cubeSlices', dof: 'discrete_group_slice', trigger: 'click', params: { turnDurationMs: 280, snapStiffness: 320, snapDamping: 26, sliceGap: 0.015 } },
-  { id: 'wholeCube', dof: 'pan_tilt_gimbal', trigger: 'drag', params: { stiffness: 120, damping: 18, inertiaDecay: 0.92 } },
-];
-```
-
-## 3. Auto-Generating `lil-gui` From `RigManifest`
-1. Create one top-level folder `Dynamic Rig & Motion` in `lil-gui`.
-2. For each item in `RigManifest`, create a subfolder named after `item.id` (`${item.id} (${item.dof})`).
-3. Bind sliders only to the keys present in `item.params` using physically sensible min/max ranges (`stiffness: 10..400`, `damping: 1..40`, angles in degrees, linear offsets relative to object bounding box).
-4. Include a `Trigger Demo Pulse` button inside each subfolder so the art director can test spring/snap feel without leaving the panel.
+- Drive every numeric DOF with the fixed-step spring in `motion-spatial-parallax/references/Spring.ts`.
+- Read `params` from the manifest every frame (not once at startup) so debug sliders apply live.
+- `attachRigControls(gui, manifest)` in `universal-debug-panel.ts` builds one folder per entry automatically.
