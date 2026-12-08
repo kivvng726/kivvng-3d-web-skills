@@ -56,3 +56,7 @@ cp -r skills/* ~/.codex/skills/
 ## License
 
 MIT — Free to reuse, remix, and build cooler things.
+
+## Workflow Overview
+
+![Kivvng 3D Web Skills workflow overview](docs/workflow-overview.png)
